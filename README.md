@@ -27,8 +27,8 @@ This is a **meta** plugin — it owns a contract that one or more provider plugi
 ## More
 
 - npm: <https://www.npmjs.com/package/@vibecontrols/vibe-plugin-session-manager>
-- Source: <https://github.com/algoshred/vibe-plugin-session-manager>
-- Plugin contract / SDK: <https://github.com/algoshred/vibecontrols-plugin-sdk>
+- Source: <https://github.com/BurdenOff/vibe-plugin-session-manager>
+- Plugin contract / SDK: <https://github.com/BurdenOff/vibecontrols-plugin-sdk>
 - Plugin catalogue: <https://vibecontrols.com/plugins/session-manager>
 
 <!-- VIBECONTROLS_OSS_BODY_END -->
@@ -43,8 +43,8 @@ This is a **meta** plugin — it owns a contract that one or more provider plugi
 
 - Website: <https://vibecontrols.com>
 - Documentation: <https://docs.vibecontrols.com>
-- Plugin SDK: <https://github.com/algoshred/vibecontrols-plugin-sdk>
-- All plugins: <https://github.com/algoshred?q=vibe-plugin-&type=all>
+- Plugin SDK: <https://github.com/BurdenOff/vibecontrols-plugin-sdk>
+- All plugins: <https://github.com/BurdenOff?q=vibe-plugin-&type=all>
 
 ## License
 
