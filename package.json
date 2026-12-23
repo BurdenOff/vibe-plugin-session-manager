@@ -37,7 +37,7 @@
     "url": "https://github.com/tvvignesh"
   },
   "license": "MIT",
-  "description": "Unified session manager plugin for VibeControls Agent \u2014 capability discovery, feature negotiation, and provider routing across session providers",
+  "description": "Unified session manager plugin for VibeControls Agent — capability discovery, feature negotiation, and provider routing across session providers",
   "dependencies": {
     "@vibecontrols/plugin-sdk": "2026.601.1",
     "elysia": "^1.4.29"
