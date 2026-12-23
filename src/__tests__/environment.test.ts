@@ -120,6 +120,7 @@ describe("BOFF-25788: session-manager environment forwarding and validation", ()
     const createBody = await createRes.text();
     expect(createBody).not.toContain(secretVal);
     expect(createBody).not.toContain('"environment"');
+    expect(JSON.parse(createBody).environmentApplied).toBe(true);
 
     // GET /:id must also never expose environment
     const getRes = await app.handle(new Request("http://localhost/sess-env-1"));

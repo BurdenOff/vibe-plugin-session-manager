@@ -670,6 +670,9 @@ export function createSessionRoutes(serviceRegistry: SessionServiceRegistry) {
               return { error: "Invalid externalName" };
             }
 
+            const hasEnvVars =
+              envCheck.value !== undefined &&
+              Object.keys(envCheck.value).length > 0;
             const session = await provider.create({
               id: sessionId,
               name: sessionName || `vibecontrols-${Date.now()}`,
@@ -686,6 +689,8 @@ export function createSessionRoutes(serviceRegistry: SessionServiceRegistry) {
             return {
               session: sanitizeSessionForResponse(session),
               reused: false,
+              // Confirms forwarded env vars were passed through to the session provider
+              ...(hasEnvVars ? { environmentApplied: true } : {}),
             };
           } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
