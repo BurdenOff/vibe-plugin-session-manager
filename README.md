@@ -24,6 +24,27 @@ Session **providers** implement the persistent-terminal contract from `@vibecont
 
 This is a **meta** plugin — it owns a contract that one or more provider plugins implement. Install at least one matching provider alongside this package.
 
+### Choosing a provider
+
+`POST /sessions/create` takes an optional `provider` (`tmux`, `zellij`,
+`wezterm`, `terminal`, or the full plugin name such as `session-zellij`). With
+no `provider` the platform default serves the session (tmux on Linux and
+macOS, WezTerm on Windows). The answer names the provider that served it in
+`provider`.
+
+A named provider is never swapped for another one silently:
+
+- If it is not installed, the answer is `424` with
+  `code: "SESSION_PROVIDER_UNAVAILABLE"`, the installed providers in
+  `available`, and the install command in `installHint`.
+- tmux and Zellij do not run on Windows; asking for them there answers `424`
+  with `unsupportedPlatform: true` and suggests WezTerm or Terminal.
+- The plain Terminal provider is optional: when it is not installed the
+  platform default serves the session and the answer says so in
+  `providerFallbackFrom: "session-terminal"`.
+
+`GET /sessions/manager/providers` lists the providers registered on the agent.
+
 ## More
 
 - npm: <https://www.npmjs.com/package/@vibecontrols/vibe-plugin-session-manager>
