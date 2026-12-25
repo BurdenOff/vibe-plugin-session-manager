@@ -19,7 +19,7 @@
  *   POST   /:id/interrupt             — Send Ctrl+C to session
  *   GET    /:id/capture               — Capture session output
  *   PUT    /:id/rename                — Rename session
- *   POST   /:id/toggle-mouse          — Toggle mouse mode
+ *   POST   /:id/toggle-mouse          — Toggle mouse mode (answers mouseEnabled when known)
  *   GET    /:id/termination-status    — Get session termination verification
  *   GET    /:id/terminal              — Get terminal info
  *   POST   /:id/terminal              — Start web terminal (ttyd)
@@ -32,6 +32,7 @@ import { resolveSafePath } from "@vibecontrols/plugin-sdk/host/fs-safety";
 import { denyNonLocalMutation } from "@vibecontrols/plugin-sdk/host/request-security";
 
 import type { SessionProvider } from "./provider.js";
+import { toggleMouseResponse } from "./mouse.js";
 import type { SessionServiceRegistry, TunnelProvider } from "./types.js";
 
 // ── Provider name resolution ────────────────────────────────────────────
@@ -976,8 +977,8 @@ export function createSessionRoutes(serviceRegistry: SessionServiceRegistry) {
             return { error: "Session not found" };
           }
 
-          await provider.toggleMouse(params.id);
-          return { success: true };
+          // tmux returns the mouse mode it applied (BOFF-33911).
+          return toggleMouseResponse(await provider.toggleMouse(params.id));
         } catch (err) {
           set.status = 500;
           return { error: "Failed to toggle mouse mode", details: String(err) };
