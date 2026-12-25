@@ -538,6 +538,21 @@ export function callAgent(
   return fetch(`${base}${path}`, init);
 }
 
+/**
+ * The session list in a `/api/sessions` answer. The agent answers
+ * `{ sessions: [...] }`; older agents answered a bare array. Reading only the
+ * bare array made `vibe status` print "(unable to fetch)" and `vibe doctor`
+ * warn on every healthy agent (BOFF-33912). Null when neither shape matches.
+ */
+export function sessionListFrom(body: unknown): unknown[] | null {
+  if (Array.isArray(body)) return body;
+  if (body !== null && typeof body === "object") {
+    const sessions = (body as { sessions?: unknown }).sessions;
+    if (Array.isArray(sessions)) return sessions;
+  }
+  return null;
+}
+
 function registerStatusContributors(hostServices?: HostServices): void {
   const reg = hostServices?.cliContributors;
   if (!reg) return;
@@ -549,8 +564,8 @@ function registerStatusContributors(hostServices?: HostServices): void {
       try {
         const res = await callAgent(ctx, "/api/sessions");
         if (!res.ok) return null;
-        const list = (await res.json()) as unknown;
-        if (!Array.isArray(list)) return "\x1b[2m(unable to fetch)\x1b[22m";
+        const list = sessionListFrom(await res.json());
+        if (!list) return "\x1b[2m(unable to fetch)\x1b[22m";
         if (list.length === 0) return "\x1b[2m(none)\x1b[22m";
         return `\x1b[32m${list.length} active\x1b[39m`;
       } catch {
@@ -561,7 +576,8 @@ function registerStatusContributors(hostServices?: HostServices): void {
       try {
         const res = await callAgent(ctx, "/api/sessions");
         if (!res.ok) return null;
-        return await res.json();
+        const body = (await res.json()) as unknown;
+        return sessionListFrom(body) ?? body;
       } catch {
         return null;
       }
@@ -584,14 +600,15 @@ function registerStatusContributors(hostServices?: HostServices): void {
             },
           ];
         }
-        const list = (await res.json()) as unknown;
-        if (!Array.isArray(list)) {
+        const list = sessionListFrom(await res.json());
+        if (!list) {
           return [
             {
               name: "Session manager",
               ok: false,
               grade: "warn" as const,
-              message: "/api/sessions did not return an array",
+              message:
+                "/api/sessions answered without a session list. Update the agent and this plugin: `vibe update`",
             },
           ];
         }

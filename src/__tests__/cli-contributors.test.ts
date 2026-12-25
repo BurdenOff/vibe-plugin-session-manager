@@ -4,7 +4,12 @@
  */
 import { afterEach, describe, expect, it } from "bun:test";
 
-import { callAgent } from "../index.js";
+import type {
+  HostServices,
+  ProfileContext,
+} from "@vibecontrols/plugin-sdk/contract";
+
+import { callAgent, createPlugin, sessionListFrom } from "../index.js";
 
 const savedFetch = globalThis.fetch;
 const savedUrl = process.env.AGENT_URL;
@@ -50,5 +55,70 @@ describe("callAgent", () => {
       "http://localhost:3005/health",
       "http://127.0.0.1:3300/api/sessions",
     ]);
+  });
+});
+
+describe("session list shape (BOFF-33912)", () => {
+  it("reads the agent's { sessions } answer and the older bare array", () => {
+    expect(sessionListFrom({ sessions: [] })).toEqual([]);
+    expect(sessionListFrom({ sessions: [{ id: "a" }] })).toEqual([{ id: "a" }]);
+    expect(sessionListFrom([{ id: "b" }])).toEqual([{ id: "b" }]);
+    expect(sessionListFrom({ sessions: "x" })).toBeNull();
+    expect(sessionListFrom(null)).toBeNull();
+    expect(sessionListFrom("[]")).toBeNull();
+  });
+
+  type Check = { name: string; ok: boolean; grade?: string; message: string };
+  type Section = {
+    render: (ctx: unknown) => Promise<string | null>;
+    json: (ctx: unknown) => Promise<unknown>;
+  };
+
+  function contributors(): {
+    section: Section;
+    doctor: (ctx: unknown) => Promise<Check[]>;
+  } {
+    let section: Section | undefined;
+    let doctor: ((ctx: unknown) => Promise<Check[]>) | undefined;
+    // The plugin only reads `cliContributors` in onCliSetup; the rest of the
+    // host and profile objects are not touched, hence the casts.
+    const plugin = createPlugin({} as unknown as ProfileContext);
+    plugin.onCliSetup?.(null, {
+      cliContributors: {
+        addStatusSection: (s: Section) => {
+          section = s;
+        },
+        addDoctorCheck: (c: { run: (ctx: unknown) => Promise<Check[]> }) => {
+          doctor = c.run;
+        },
+      },
+    } as unknown as HostServices);
+    if (!section || !doctor) throw new Error("contributors not registered");
+    return { section, doctor };
+  }
+
+  const ctxAnswering = (body: unknown) => ({
+    agentFetch: async () => Response.json(body),
+  });
+
+  it("doctor passes and status counts sessions on a healthy agent", async () => {
+    const { section, doctor } = contributors();
+    const healthy = ctxAnswering({ sessions: [{ id: "s1" }, { id: "s2" }] });
+    expect(await doctor(healthy)).toEqual([
+      { name: "Session manager", ok: true, message: "2 active session(s)" },
+    ]);
+    expect(await section.render(healthy)).toContain("2 active");
+    expect(await section.render(ctxAnswering({ sessions: [] }))).toContain(
+      "(none)",
+    );
+    expect(await section.json(healthy)).toEqual([{ id: "s1" }, { id: "s2" }]);
+  });
+
+  it("doctor warns with the next step when the answer has no list", async () => {
+    const { doctor } = contributors();
+    const [check] = await doctor(ctxAnswering({ unexpected: true }));
+    expect(check?.ok).toBe(false);
+    expect(check?.grade).toBe("warn");
+    expect(check?.message).toContain("vibe update");
   });
 });
