@@ -34,29 +34,31 @@ import { denyNonLocalMutation } from "@vibecontrols/plugin-sdk/host/request-secu
 import type { SessionProvider } from "./provider.js";
 import { toggleMouseResponse } from "./mouse.js";
 import type { SessionServiceRegistry, TunnelProvider } from "./types.js";
+import {
+  SessionProviderUnavailableError,
+  findRegisteredProvider,
+  resolveCreateProvider,
+  type ProviderResolution,
+} from "./provider-resolution.js";
 
 // ── Provider name resolution ────────────────────────────────────────────
-// Translates a backend session type into the
-// pluginName each provider registers under, by matching the hint against the
-// session providers actually REGISTERED in the runtime ServiceRegistry. The
+// A provider hint is matched against the session providers actually
+// REGISTERED in the runtime ServiceRegistry (see provider-resolution.ts). The
 // agent holds no provider knowledge — adding a new session backend is just a
 // new provider plugin (declared by the session meta's `metaProviders`); it
-// registers itself and this resolver finds it.
+// registers itself and the resolver finds it.
 
-function resolveSessionProviderPluginName(
-  registry: SessionServiceRegistry,
-  backendHint: string,
-): string | undefined {
-  const want = backendHint.toLowerCase();
-  const names = registry
-    .listProvidersForType("session")
-    .map((p) => p.pluginName);
-  // Exact pluginName match first, then a registered
-  // provider whose name contains the backend hint.
-  return (
-    names.find((n) => n.toLowerCase() === want) ??
-    names.find((n) => n.toLowerCase().includes(want))
-  );
+/** The provider fields every create answer carries (BOFF-33914). */
+function providerFields(resolution: ProviderResolution): {
+  provider: string;
+  providerFallbackFrom?: string;
+} {
+  return {
+    provider: resolution.pluginName,
+    ...(resolution.fallbackFrom
+      ? { providerFallbackFrom: resolution.fallbackFrom }
+      : {}),
+  };
 }
 
 // Tracks which provider owns each session ID so that subsequent
@@ -125,7 +127,7 @@ function getSessionProvider(
   providerHint?: string,
 ): SessionProvider {
   if (providerHint) {
-    const pluginName = resolveSessionProviderPluginName(registry, providerHint);
+    const pluginName = findRegisteredProvider(registry, providerHint);
     if (pluginName) {
       const specific = registry.getProviderByName<SessionProvider>(
         "session",
@@ -256,7 +258,7 @@ async function getProviderForSession(
   // 1. Check remembered mapping
   const remembered = sessionProviderMap.get(sessionId);
   if (remembered) {
-    const pluginName = resolveSessionProviderPluginName(registry, remembered);
+    const pluginName = findRegisteredProvider(registry, remembered);
     if (pluginName) {
       const p = registry.getProviderByName<SessionProvider>(
         "session",
@@ -603,7 +605,11 @@ export function createSessionRoutes(serviceRegistry: SessionServiceRegistry) {
         "/create",
         async ({ body, set }) => {
           try {
-            const provider = getSessionProvider(serviceRegistry, body.provider);
+            const resolution = resolveCreateProvider(
+              serviceRegistry,
+              body.provider,
+            );
+            const provider = resolution.provider;
             const sessionId = body.sessionId;
             if (sessionId) {
               const idError = validateSessionId(sessionId);
@@ -655,6 +661,7 @@ export function createSessionRoutes(serviceRegistry: SessionServiceRegistry) {
                 return {
                   session: sanitizeSessionForResponse(existing),
                   reused: true,
+                  ...providerFields(resolution),
                 };
               }
             }
@@ -685,15 +692,29 @@ export function createSessionRoutes(serviceRegistry: SessionServiceRegistry) {
             });
 
             // Remember which provider owns this session
-            sessionProviderMap.set(session.id, provider.name);
+            sessionProviderMap.set(session.id, resolution.pluginName);
 
             return {
               session: sanitizeSessionForResponse(session),
               reused: false,
+              ...providerFields(resolution),
               // Confirms forwarded env vars were passed through to the session provider
               ...(hasEnvVars ? { environmentApplied: true } : {}),
             };
           } catch (err) {
+            if (err instanceof SessionProviderUnavailableError) {
+              // 424 Failed Dependency: the request is fine, but the provider it
+              // names is missing or cannot run here. The message says what to do.
+              set.status = 424;
+              return {
+                error: err.message,
+                code: err.code,
+                provider: err.requested,
+                available: err.available,
+                unsupportedPlatform: err.unsupportedPlatform,
+                ...(err.installHint ? { installHint: err.installHint } : {}),
+              };
+            }
             const message = err instanceof Error ? err.message : String(err);
             set.status =
               message.includes("path") || message.includes("Access denied")
