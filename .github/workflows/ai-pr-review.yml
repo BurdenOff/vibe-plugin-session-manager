@@ -31,7 +31,10 @@ jobs:
       id-token: write
     name: Claude Code Review
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    # A real review of a mid-sized diff takes 2-4 minutes; 3 minutes cancelled
+    # every run on BOFF-33914 (#5). 15 minutes matches the fleet's required
+    # review shape, and the step stays advisory (continue-on-error).
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
