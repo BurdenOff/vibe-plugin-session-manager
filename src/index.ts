@@ -508,6 +508,36 @@ export const createPlugin: VibePluginFactory = (
   };
 };
 
+/**
+ * What the agent passes to status sections and doctor checks. Agents from
+ * 2026.1225 add `profile` and `agentFetch`, a fetch that carries the agent
+ * API key and uses the profile path; older agents pass only `agentUrl`.
+ */
+export interface CliContributorContext {
+  agentUrl?: string;
+  profile?: string;
+  agentFetch?: (path: string, init?: RequestInit) => Promise<Response>;
+}
+
+/**
+ * Call the agent's API from a CLI contributor: through `agentFetch` when the
+ * agent provides it, else a plain request as before. Without the key the
+ * agent answered 401, so `vibe doctor` warned on a healthy agent (BOFF-33912).
+ */
+export function callAgent(
+  ctx: CliContributorContext | undefined,
+  path: string,
+  init?: RequestInit,
+): Promise<Response> {
+  if (ctx?.agentFetch) return ctx.agentFetch(path, init);
+  const base = (
+    ctx?.agentUrl ??
+    process.env.AGENT_URL ??
+    "http://localhost:3005"
+  ).replace(/\/+$/, "");
+  return fetch(`${base}${path}`, init);
+}
+
 function registerStatusContributors(hostServices?: HostServices): void {
   const reg = hostServices?.cliContributors;
   if (!reg) return;
@@ -515,9 +545,9 @@ function registerStatusContributors(hostServices?: HostServices): void {
   reg.addStatusSection?.({
     source: PLUGIN_NAME,
     title: "Sessions",
-    render: async ({ agentUrl }: { agentUrl: string }) => {
+    render: async (ctx: CliContributorContext) => {
       try {
-        const res = await fetch(`${agentUrl}/api/sessions`);
+        const res = await callAgent(ctx, "/api/sessions");
         if (!res.ok) return null;
         const list = (await res.json()) as unknown;
         if (!Array.isArray(list)) return "\x1b[2m(unable to fetch)\x1b[22m";
@@ -527,9 +557,9 @@ function registerStatusContributors(hostServices?: HostServices): void {
         return null;
       }
     },
-    json: async ({ agentUrl }: { agentUrl: string }) => {
+    json: async (ctx: CliContributorContext) => {
       try {
-        const res = await fetch(`${agentUrl}/api/sessions`);
+        const res = await callAgent(ctx, "/api/sessions");
         if (!res.ok) return null;
         return await res.json();
       } catch {
@@ -541,13 +571,9 @@ function registerStatusContributors(hostServices?: HostServices): void {
 
   reg.addDoctorCheck?.({
     source: PLUGIN_NAME,
-    run: async () => {
+    run: async (ctx?: CliContributorContext) => {
       try {
-        const port = (process.env.AGENT_URL ?? "http://localhost:3005").replace(
-          /\/+$/,
-          "",
-        );
-        const res = await fetch(`${port}/api/sessions`);
+        const res = await callAgent(ctx, "/api/sessions");
         if (!res.ok) {
           return [
             {
