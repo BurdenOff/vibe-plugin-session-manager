@@ -93,7 +93,7 @@ export function createRecordingRoutes(
   serviceRegistry: SessionServiceRegistry,
   resolveProvider: (sessionId: string) => Promise<SessionProvider>,
   recorders: RecorderRegistry,
-): Elysia {
+) {
   return new Elysia()
     .get("/:id/recording", ({ params, set }) => {
       const idError = sessionIdError(params.id);
@@ -179,8 +179,9 @@ export function createRecordingRoutes(
       });
       recorders.set(params.id, recorder);
       try {
-        const mode = await recorder.start();
-        return { recording: true, mode, ...recorder.status() };
+        // status() carries the capture mode that start() settled on.
+        await recorder.start();
+        return { recording: true, ...recorder.status() };
       } catch (err) {
         await recorder.stop();
         recorders.release(params.id, recorder);
