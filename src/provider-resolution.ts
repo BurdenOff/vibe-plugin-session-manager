@@ -117,8 +117,11 @@ const MIN_SUBSTRING_HINT = 3;
 
 /**
  * Match a hint against the registered providers: exact plugin name first,
- * then a registered provider whose name contains the hint (so a legacy hint
- * such as "tmux" still finds "session-tmux").
+ * then the normalized short name, then a registered provider whose name
+ * contains the hint (so a legacy hint such as "tmux" still finds
+ * "session-tmux"). The substring match only counts when exactly one provider
+ * contains the hint, so the answer never depends on registration order
+ * ("term" matches both session-wezterm and session-terminal: no match).
  */
 export function findRegisteredProvider(
   registry: SessionServiceRegistry,
@@ -134,9 +137,17 @@ export function findRegisteredProvider(
       ? names.find((n) => n.toLowerCase() === normalized)
       : undefined) ??
     (want.length >= MIN_SUBSTRING_HINT
-      ? names.find((n) => n.toLowerCase().includes(want))
+      ? uniqueSubstringMatch(names, want)
       : undefined)
   );
+}
+
+function uniqueSubstringMatch(
+  names: readonly string[],
+  want: string,
+): string | undefined {
+  const matches = names.filter((n) => n.toLowerCase().includes(want));
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 function label(pluginName: string): string {

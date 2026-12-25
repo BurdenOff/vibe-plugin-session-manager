@@ -160,6 +160,16 @@ describe("findRegisteredProvider", () => {
     expect(findRegisteredProvider(registry, "ze")).toBeUndefined();
     expect(findRegisteredProvider(registry, "zel")).toBe("session-zellij");
   });
+
+  it("refuses a substring that more than one provider contains", () => {
+    const both = registryWith(
+      ["session-wezterm", "session-terminal"],
+      "session-wezterm",
+    );
+    expect(findRegisteredProvider(both, "term")).toBeUndefined();
+    expect(findRegisteredProvider(both, "terminal")).toBe("session-terminal");
+    expect(findRegisteredProvider(both, "wez")).toBe("session-wezterm");
+  });
 });
 
 describe("resolveCreateProvider", () => {
