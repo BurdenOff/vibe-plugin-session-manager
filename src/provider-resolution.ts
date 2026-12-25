@@ -72,7 +72,7 @@ export class SessionProviderUnavailableError extends Error {
 export interface ProviderResolution {
   provider: SessionProvider;
   /** Plugin name of the provider that serves the session, when known. */
-  pluginName: string | null;
+  pluginName: string;
   /** The provider that was asked for but is not installed, when the default stood in. */
   fallbackFrom: string | null;
 }
@@ -92,10 +92,28 @@ function registeredNames(registry: SessionServiceRegistry): string[] {
   return registry.listProvidersForType("session").map((p) => p.pluginName);
 }
 
-function defaultPluginName(registry: SessionServiceRegistry): string | null {
+/**
+ * Plugin name of the default provider: the entry marked default, else the
+ * registered entry that resolves to the same provider object, else the
+ * provider's own name, so a create answer always names its provider.
+ */
+function defaultPluginName(
+  registry: SessionServiceRegistry,
+  provider: SessionProvider,
+): string {
   const entries = registry.listProvidersForType("session");
-  return entries.find((p) => p.isDefault)?.pluginName ?? null;
+  const marked = entries.find((p) => p.isDefault)?.pluginName;
+  if (marked) return marked;
+  const same = entries.find(
+    (p) =>
+      registry.getProviderByName<SessionProvider>("session", p.pluginName) ===
+      provider,
+  )?.pluginName;
+  return same ?? provider.name;
 }
+
+/** Shortest hint the legacy substring match accepts ("tmux" is 4). */
+const MIN_SUBSTRING_HINT = 3;
 
 /**
  * Match a hint against the registered providers: exact plugin name first,
@@ -115,7 +133,9 @@ export function findRegisteredProvider(
     (normalized
       ? names.find((n) => n.toLowerCase() === normalized)
       : undefined) ??
-    names.find((n) => n.toLowerCase().includes(want))
+    (want.length >= MIN_SUBSTRING_HINT
+      ? names.find((n) => n.toLowerCase().includes(want))
+      : undefined)
   );
 }
 
@@ -180,7 +200,11 @@ export function resolveCreateProvider(
         "No session provider is registered on this agent. Run `vibe plugin list` to check that the session providers loaded, or reinstall the agent.",
       );
     }
-    return { provider, pluginName: defaultPluginName(registry), fallbackFrom };
+    return {
+      provider,
+      pluginName: defaultPluginName(registry, provider),
+      fallbackFrom,
+    };
   };
 
   const trimmed = hint?.trim();
@@ -193,6 +217,15 @@ export function resolveCreateProvider(
       match,
     );
     if (provider) return { provider, pluginName: match, fallbackFrom: null };
+    // Listed but not resolvable: the plugin is being reloaded or failed to
+    // start. Say so instead of reporting it as not installed.
+    throw new SessionProviderUnavailableError(
+      `The ${label(match)} session provider is installed but not running on this agent. Restart the agent with "vibe restart" and start the session again; if it still fails, "vibe plugin list" shows why the plugin did not start.`,
+      match,
+      registeredNames(registry),
+      null,
+      false,
+    );
   }
 
   const requested = normalizeProviderHint(trimmed);

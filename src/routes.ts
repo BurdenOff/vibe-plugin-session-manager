@@ -50,11 +50,11 @@ import {
 
 /** The provider fields every create answer carries (BOFF-33914). */
 function providerFields(resolution: ProviderResolution): {
-  provider?: string;
+  provider: string;
   providerFallbackFrom?: string;
 } {
   return {
-    ...(resolution.pluginName ? { provider: resolution.pluginName } : {}),
+    provider: resolution.pluginName,
     ...(resolution.fallbackFrom
       ? { providerFallbackFrom: resolution.fallbackFrom }
       : {}),
@@ -692,10 +692,7 @@ export function createSessionRoutes(serviceRegistry: SessionServiceRegistry) {
             });
 
             // Remember which provider owns this session
-            sessionProviderMap.set(
-              session.id,
-              resolution.pluginName ?? provider.name,
-            );
+            sessionProviderMap.set(session.id, resolution.pluginName);
 
             return {
               session: sanitizeSessionForResponse(session),

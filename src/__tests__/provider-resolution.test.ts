@@ -154,6 +154,12 @@ describe("findRegisteredProvider", () => {
     expect(findRegisteredProvider(registry, "wezterm")).toBeUndefined();
     expect(findRegisteredProvider(registry, "  ")).toBeUndefined();
   });
+
+  it("does not substring-match a hint shorter than three characters", () => {
+    expect(findRegisteredProvider(registry, "e")).toBeUndefined();
+    expect(findRegisteredProvider(registry, "ze")).toBeUndefined();
+    expect(findRegisteredProvider(registry, "zel")).toBe("session-zellij");
+  });
 });
 
 describe("resolveCreateProvider", () => {
@@ -219,6 +225,42 @@ describe("resolveCreateProvider", () => {
     const registry = registryWith(["session-tmux"], "session-tmux");
     expect(() => resolveCreateProvider(registry, "../x", "linux")).toThrow(
       "is not a session provider name",
+    );
+  });
+
+  it("names the default provider even when no entry is marked default", () => {
+    const registry = registryWith(["session-tmux"], "session-tmux");
+    const unmarked: SessionServiceRegistry = {
+      ...registry,
+      listProvidersForType() {
+        return [{ pluginName: "session-tmux", isDefault: false }];
+      },
+    };
+    expect(resolveCreateProvider(unmarked, undefined, "linux").pluginName).toBe(
+      "session-tmux",
+    );
+  });
+
+  it("says a listed provider that does not answer is not running, not missing", () => {
+    const registry = registryWith(["session-tmux"], "session-tmux");
+    const listedOnly: SessionServiceRegistry = {
+      ...registry,
+      listProvidersForType() {
+        return [
+          { pluginName: "session-tmux", isDefault: true },
+          { pluginName: "session-zellij", isDefault: false },
+        ];
+      },
+    };
+    let caught: unknown;
+    try {
+      resolveCreateProvider(listedOnly, "session-zellij", "linux");
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(SessionProviderUnavailableError);
+    expect((caught as Error).message).toContain(
+      "installed but not running on this agent",
     );
   });
 
