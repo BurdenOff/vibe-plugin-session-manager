@@ -95,9 +95,11 @@ export interface SessionProvider {
   resize(sessionId: string, cols: number, rows: number): Promise<void>;
 
   /**
-   * Toggle mouse mode for the session.
+   * Toggle mouse mode for the session. Providers that track mouse mode
+   * resolve with the state now applied (true = on); others resolve with
+   * nothing.
    */
-  toggleMouse(sessionId: string): Promise<void>;
+  toggleMouse(sessionId: string): Promise<boolean | void>;
 
   /**
    * Get termination status for a session (exited? exit code?).
