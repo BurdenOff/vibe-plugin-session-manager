@@ -45,6 +45,26 @@ A named provider is never swapped for another one silently:
 
 `GET /sessions/manager/providers` lists the providers registered on the agent.
 
+### Session recording
+
+A person starts a recording of a running session in the VibeControls app; the
+server then calls this plugin, which captures the session's output and sends it
+to the server over the agent's bridge connection. Keystrokes are never
+recorded.
+
+- `POST /sessions/:id/recording/start` with `{ recordingId, cols?, rows? }`
+  starts the capture. A provider that streams its output (`streamOutput`, for
+  example tmux through `pipe-pane`) is recorded exactly, colours and full-screen
+  programs included; any other provider is recorded from a snapshot of the
+  screen once a second.
+- `POST /sessions/:id/recording/stop` sends the output still held and stops.
+- `GET /sessions/:id/recording` tells whether the session is being recorded.
+
+The capture also ends on its own when the session ends, when a recording
+reaches 64 MiB, or when the server cannot be reached for too long. It needs an
+agent with the `session.recording` bridge request; an older agent answers
+`501` with the advice to run `vibe update`.
+
 ## More
 
 - npm: <https://www.npmjs.com/package/@vibecontrols/vibe-plugin-session-manager>

@@ -181,6 +181,22 @@ export interface SessionProvider {
     pattern: string,
   ): Promise<{ line: number; content: string }[]>;
 
+  /**
+   * Stream the session's raw terminal output as it is written, for session
+   * recording (BOFF-25792). Optional: a provider without it is recorded from
+   * periodic `capture()` snapshots instead.
+   *
+   * `onData` gets each chunk of output in order (decoded as UTF-8). `onEnd`
+   * fires at most once when the stream ends on its own (the session or its
+   * pane went away); it is not called after `stop()`. Keystrokes are never
+   * part of the stream.
+   */
+  streamOutput?(
+    sessionId: string,
+    onData: (chunk: string) => void,
+    onEnd: (reason: string) => void,
+  ): Promise<SessionOutputStream>;
+
   // ── Orphan Discovery & Adoption ─────────────────────────────────────
   // Terminal multiplexers (tmux, wezterm, zellij) are daemons that
   // outlive the agent. When the agent is killed or its storage is
@@ -201,6 +217,12 @@ export interface SessionProvider {
    * already-tracked session must return the existing record.
    */
   adopt?(externalName: string, displayName?: string): Promise<SessionInfo>;
+}
+
+/** A running output stream of {@link SessionProvider.streamOutput}. */
+export interface SessionOutputStream {
+  /** Stop streaming and release what the stream holds. Idempotent. */
+  stop(): Promise<void>;
 }
 
 /**
