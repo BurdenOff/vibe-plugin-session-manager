@@ -24,6 +24,9 @@
  *   GET    /:id/terminal              — Get terminal info
  *   POST   /:id/terminal              — Start web terminal (ttyd)
  *   POST   /:id/terminal/stop         — Stop web terminal
+ *   GET    /:id/recording             — Recording state (BOFF-25792)
+ *   POST   /:id/recording/start       — Start capturing for a recording
+ *   POST   /:id/recording/stop        — Send held output and stop capturing
  */
 
 import { Elysia, t } from "elysia";
@@ -33,6 +36,7 @@ import { denyNonLocalMutation } from "@vibecontrols/plugin-sdk/host/request-secu
 
 import type { SessionProvider } from "./provider.js";
 import { toggleMouseResponse } from "./mouse.js";
+import { RecorderRegistry, createRecordingRoutes } from "./recording-routes.js";
 import type { SessionServiceRegistry, TunnelProvider } from "./types.js";
 import {
   SessionProviderUnavailableError,
@@ -291,7 +295,10 @@ async function getProviderForSession(
 
 // ── Routes ──────────────────────────────────────────────────────────────
 
-export function createSessionRoutes(serviceRegistry: SessionServiceRegistry) {
+export function createSessionRoutes(
+  serviceRegistry: SessionServiceRegistry,
+  recorders: RecorderRegistry = new RecorderRegistry(),
+) {
   // Per-instance state — moves the previous module-level Map into the
   // closure so multi-profile daemons (Phase 3) get isolated routing
   // tables instead of one shared global.
@@ -299,6 +306,19 @@ export function createSessionRoutes(serviceRegistry: SessionServiceRegistry) {
 
   return (
     new Elysia()
+      // Terminal session recording (BOFF-25792).
+      .use(
+        createRecordingRoutes(
+          serviceRegistry,
+          (sessionId) =>
+            getProviderForSession(
+              serviceRegistry,
+              sessionId,
+              sessionProviderMap,
+            ),
+          recorders,
+        ),
+      )
       // List all managed sessions. Terminated sessions are filtered out
       // by default — pass `?includeTerminated=true` to see them. Doctor
       // tests expect a killed session to disappear from the active list.

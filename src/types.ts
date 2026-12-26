@@ -99,6 +99,8 @@ export interface SessionServiceRegistry {
     type: string,
   ): Array<{ pluginName: string; isDefault: boolean }>;
   setProviderDefault?(type: string, pluginName: string): void;
+  /** A named service another plugin or the agent registered (e.g. `agent` / `bridge`). */
+  getService?<T>(pluginName: string, serviceName: string): T | undefined;
 }
 
 /**

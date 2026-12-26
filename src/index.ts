@@ -65,6 +65,7 @@ import type { SessionProvider } from "./provider.js";
 import type { SessionProviderCapabilities } from "./provider.js";
 import type { HealthCheckResult, SessionServiceRegistry } from "./types.js";
 import { createSessionRoutes } from "./routes.js";
+import { RecorderRegistry } from "./recording-routes.js";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -405,7 +406,12 @@ export const createPlugin: VibePluginFactory = (
     setProviderDefault(type: string, pluginName: string) {
       requireRegistry().setProviderDefault?.(type, pluginName);
     },
+    getService<T>(pluginName: string, serviceName: string): T | undefined {
+      return requireRegistry().getService?.<T>(pluginName, serviceName);
+    },
   };
+  // Terminal recordings running on this plugin instance (BOFF-25792).
+  const recorders = new RecorderRegistry();
 
   const lifecycle = createLifecycleHooks({
     name: PLUGIN_NAME,
@@ -450,7 +456,7 @@ export const createPlugin: VibePluginFactory = (
         .group("/manager", (app) =>
           app.use(createSessionManagerRoutes(manager)),
         )
-        .use(createSessionRoutes(lazyRegistry));
+        .use(createSessionRoutes(lazyRegistry, recorders));
     },
 
     onCliSetup(_program: unknown, hostServices: HostServices): void {
@@ -458,7 +464,15 @@ export const createPlugin: VibePluginFactory = (
     },
 
     onServerStart: lifecycle.onServerStart,
-    onServerStop: lifecycle.onServerStop,
+    onServerStop: async (
+      ...args: Parameters<typeof lifecycle.onServerStop>
+    ) => {
+      // Held recording output is sent and every active recording is closed
+      // on the server (COMPLETED, "agent stopped") before the plugin goes
+      // away, so no recording stays open after an update or a restart.
+      await recorders.stopAll("agent stopped");
+      return lifecycle.onServerStop(...args);
+    },
     onServerReady(_app: unknown, hostServices?: HostServices) {
       // Contribute a context provider so the LLM Context feature can list
       // installed session providers + recent activity. Late-import keeps
