@@ -229,4 +229,32 @@ describe("recording routes", () => {
     const res = await app.handle(new Request("http://localhost/s1/recording"));
     expect(await res.json()).toEqual({ recording: false });
   });
+
+  it("closes every active recording on shutdown", async () => {
+    const t = setup();
+    await t.call("POST", "/s1/recording/start", { recordingId: "rec_1" });
+    await t.recorders.stopAll();
+    expect(t.recorders.list()).toHaveLength(0);
+    expect(t.requests.filter((r) => r.op === "finished")).toEqual([
+      {
+        op: "finished",
+        recordingId: "rec_1",
+        status: "COMPLETED",
+        reason: "agent stopped",
+      },
+    ]);
+  });
+
+  it("does not let an unreachable server hold the shutdown up", async () => {
+    const recorders = new RecorderRegistry();
+    // A stand-in that never settles, like a request to an unreachable server.
+    const recorder = {
+      shutdown: () => new Promise<never>(() => undefined),
+    } as unknown as Parameters<RecorderRegistry["set"]>[1];
+    recorders.set("s1", recorder);
+    const started = Date.now();
+    await recorders.stopAll("agent stopped", 20);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(recorders.list()).toHaveLength(0);
+  });
 });

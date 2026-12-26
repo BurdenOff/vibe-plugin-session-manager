@@ -22,6 +22,8 @@ import type { SessionServiceRegistry } from "./types.js";
 const RECORDING_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_SESSION_ID_LENGTH = 200;
 const MAX_TERMINAL_SIZE = 1000;
+/** Longest a shutdown waits for the recorders to close their recordings. */
+const SHUTDOWN_TIMEOUT_MS = 5_000;
 
 /** The running recorders of one plugin instance, by session id. */
 export class RecorderRegistry {
@@ -46,11 +48,28 @@ export class RecorderRegistry {
     return [...this.recorders.values()].map((r) => r.status());
   }
 
-  /** Stop every recorder (plugin shutdown); held output is sent first. */
-  async stopAll(): Promise<void> {
+  /**
+   * Plugin or agent shutdown: every recorder sends what it holds and closes
+   * its recording on the server (COMPLETED, "agent stopped"). The wait is
+   * bounded so a server that cannot be reached never holds the shutdown up;
+   * the server then closes the recording itself once the agent is gone.
+   */
+  async stopAll(
+    reason = "agent stopped",
+    timeoutMs = SHUTDOWN_TIMEOUT_MS,
+  ): Promise<void> {
     const all = [...this.recorders.values()];
     this.recorders.clear();
-    await Promise.all(all.map((r) => r.stop().catch(() => undefined)));
+    if (all.length === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+    });
+    await Promise.race([
+      Promise.all(all.map((r) => r.shutdown(reason).catch(() => undefined))),
+      deadline,
+    ]);
+    if (timer) clearTimeout(timer);
   }
 }
 

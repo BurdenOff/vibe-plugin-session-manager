@@ -367,4 +367,36 @@ describe("SessionRecorder sending", () => {
     await wait(10);
     expect(b.frames().some((f) => f.data === "after stop")).toBe(false);
   });
+
+  it("closes the recording on the server when the agent shuts down", async () => {
+    const p = fakeProvider({ stream: true });
+    const b = fakeBridge();
+    const recorder = recorderOf(p.provider, b.bridge);
+    await recorder.start();
+    p.emit("held output");
+    await recorder.shutdown();
+    expect(b.frames().some((f) => f.data === "held output")).toBe(true);
+    expect(b.finished()).toEqual([
+      {
+        op: "finished",
+        recordingId: "rec_1",
+        status: "COMPLETED",
+        reason: "agent stopped",
+      },
+    ]);
+    // The held output went out before the recording was closed.
+    expect(b.requests[b.requests.length - 1]?.op).toBe("finished");
+    expect(p.stopped()).toBe(true);
+    expect(recorder.isRecording()).toBe(false);
+  });
+
+  it("sends nothing more after a person stopped it, even on shutdown", async () => {
+    const p = fakeProvider({ stream: true });
+    const b = fakeBridge();
+    const recorder = recorderOf(p.provider, b.bridge);
+    await recorder.start();
+    await recorder.stop();
+    await recorder.shutdown();
+    expect(b.finished()).toHaveLength(0);
+  });
 });

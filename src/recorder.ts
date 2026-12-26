@@ -246,6 +246,16 @@ export class SessionRecorder {
     await this.halt("stopped", null);
   }
 
+  /**
+   * Stop because the agent or the plugin is going away (update, restart,
+   * reboot): send what is held, then close the recording on the server as
+   * COMPLETED so nobody keeps seeing the Recording mark and a new recording
+   * can be started at once.
+   */
+  async shutdown(reason = "agent stopped"): Promise<void> {
+    await this.halt(reason, "COMPLETED");
+  }
+
   private onOutput(chunk: string): void {
     if (this.state !== "recording" || chunk.length === 0) return;
     this.queueFrame("OUTPUT", chunk);

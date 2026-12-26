@@ -467,8 +467,10 @@ export const createPlugin: VibePluginFactory = (
     onServerStop: async (
       ...args: Parameters<typeof lifecycle.onServerStop>
     ) => {
-      // Held recording output is sent before the plugin goes away.
-      await recorders.stopAll();
+      // Held recording output is sent and every active recording is closed
+      // on the server (COMPLETED, "agent stopped") before the plugin goes
+      // away, so no recording stays open after an update or a restart.
+      await recorders.stopAll("agent stopped");
       return lifecycle.onServerStop(...args);
     },
     onServerReady(_app: unknown, hostServices?: HostServices) {
