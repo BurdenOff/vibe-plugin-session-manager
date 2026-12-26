@@ -237,3 +237,88 @@ describe("BOFF-25788: session-manager environment forwarding and validation", ()
     expect(receivedConfigs).toHaveLength(0);
   });
 });
+
+describe("BOFF-25788: environmentApplied follows the provider", () => {
+  it("reports applied unless the provider says otherwise", async () => {
+    const { environmentReport } = await import("../routes.js");
+    expect(environmentReport(null)).toEqual({ environmentApplied: true });
+    expect(environmentReport({ metadata: { shell: "bash" } })).toEqual({
+      environmentApplied: true,
+    });
+    expect(
+      environmentReport({ metadata: { environmentApplied: true } }),
+    ).toEqual({ environmentApplied: true });
+    expect(
+      environmentReport({ metadata: { environmentApplied: false } }),
+    ).toEqual({ environmentApplied: false });
+    expect(
+      environmentReport({
+        metadata: {
+          environmentApplied: false,
+          environmentNotAppliedReason: `  ${"x".repeat(400)}  `,
+        },
+      }).environmentWarning,
+    ).toHaveLength(300);
+  });
+
+  it("answers environmentApplied false with the provider's reason on create", async () => {
+    const sessions = new Map<string, SessionInfo>();
+    const provider = {
+      name: "session-mock",
+      async create(config: SessionConfig): Promise<SessionInfo> {
+        const info: SessionInfo = {
+          id: config.id ?? "sess-na",
+          name: config.name,
+          status: "active",
+          provider: "session-mock",
+          createdAt: new Date().toISOString(),
+          metadata: {
+            environmentApplied: false,
+            environmentNotAppliedReason:
+              "The shell nu.exe cannot receive variables; use cmd.exe or PowerShell.",
+          },
+        };
+        sessions.set(info.id, info);
+        return info;
+      },
+      async get(id: string) {
+        return sessions.get(id) ?? null;
+      },
+      async list() {
+        return [...sessions.values()];
+      },
+    } as unknown as SessionProvider;
+    const registry: SessionServiceRegistry = {
+      getProvider<T>() {
+        return provider as unknown as T;
+      },
+      getProviderByName<T>() {
+        return provider as unknown as T;
+      },
+      listProvidersForType() {
+        return [{ pluginName: "session-mock", isDefault: true }];
+      },
+    };
+    const app = createSessionRoutes(registry);
+    const res = await app.handle(
+      new Request("http://localhost/create", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          sessionId: "sess-na",
+          name: "na",
+          environment: { VC_IO_VPLAIN: "plain-value" },
+        }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain("plain-value");
+    const body = JSON.parse(text) as {
+      environmentApplied: boolean;
+      environmentWarning?: string;
+    };
+    expect(body.environmentApplied).toBe(false);
+    expect(body.environmentWarning).toContain("cmd.exe or PowerShell");
+  });
+});

@@ -17,7 +17,7 @@
  *   POST   /:id/command               — Send command to session
  *   POST   /:id/keys                  — Send raw keys to session
  *   POST   /:id/interrupt             — Send Ctrl+C to session
- *   GET    /:id/capture               — Capture session output
+ *   GET    /:id/capture               — Capture session output (?lines=N adds scrollback)
  *   PUT    /:id/rename                — Rename session
  *   POST   /:id/toggle-mouse          — Toggle mouse mode (answers mouseEnabled when known)
  *   GET    /:id/termination-status    — Get session termination verification
@@ -34,6 +34,7 @@ import { Elysia, t } from "elysia";
 import { resolveSafePath } from "@vibecontrols/plugin-sdk/host/fs-safety";
 import { denyNonLocalMutation } from "@vibecontrols/plugin-sdk/host/request-security";
 
+import { captureSessionOutput, parseCaptureLines } from "./capture.js";
 import type { SessionProvider } from "./provider.js";
 import { toggleMouseResponse } from "./mouse.js";
 import { RecorderRegistry, createRecordingRoutes } from "./recording-routes.js";
@@ -248,6 +249,41 @@ function sanitizeSessionForResponse<T>(session: T): T {
     return { ...record, metadata: safeMeta } as T;
   }
   return session;
+}
+
+const MAX_ENV_WARNING_LENGTH = 300;
+
+/**
+ * Report whether the provider applied a session's environment variables.
+ * Providers set `metadata.environmentApplied = false` (with an optional,
+ * value-free `environmentNotAppliedReason`) when the shell could not get
+ * them; anything else counts as applied, which is what providers did before
+ * this field existed.
+ */
+export function environmentReport(session: unknown): {
+  environmentApplied: boolean;
+  environmentWarning?: string;
+} {
+  const metadata =
+    session && typeof session === "object"
+      ? (session as { metadata?: unknown }).metadata
+      : undefined;
+  if (
+    !metadata ||
+    typeof metadata !== "object" ||
+    Array.isArray(metadata) ||
+    (metadata as Record<string, unknown>).environmentApplied !== false
+  ) {
+    return { environmentApplied: true };
+  }
+  const reason = (metadata as Record<string, unknown>)
+    .environmentNotAppliedReason;
+  return {
+    environmentApplied: false,
+    ...(typeof reason === "string" && reason.trim()
+      ? { environmentWarning: reason.trim().slice(0, MAX_ENV_WARNING_LENGTH) }
+      : {}),
+  };
 }
 
 /**
@@ -718,8 +754,10 @@ export function createSessionRoutes(
               session: sanitizeSessionForResponse(session),
               reused: false,
               ...providerFields(resolution),
-              // Confirms forwarded env vars were passed through to the session provider
-              ...(hasEnvVars ? { environmentApplied: true } : {}),
+              // Whether the forwarded env vars reached the session's shell. A
+              // provider that could not apply them says so in its metadata
+              // (BOFF-25788) instead of the old unconditional `true`.
+              ...(hasEnvVars ? environmentReport(session) : {}),
             };
           } catch (err) {
             if (err instanceof SessionProviderUnavailableError) {
@@ -928,11 +966,20 @@ export function createSessionRoutes(
       })
 
       // Capture session output
-      .get("/:id/capture", async ({ params, set }) => {
+      // `?lines=N` returns the last N lines including scrollback (BOFF-25784);
+      // without it, the visible screen as before.
+      .get("/:id/capture", async ({ params, query, set }) => {
         const idError = validateSessionId(params.id);
         if (idError) {
           set.status = 400;
           return { error: idError };
+        }
+        const linesParse = parseCaptureLines(
+          (query as Record<string, string | undefined>).lines,
+        );
+        if (!linesParse.ok) {
+          set.status = 400;
+          return { error: linesParse.error };
         }
         try {
           const provider = await getProviderForSession(
@@ -947,8 +994,14 @@ export function createSessionRoutes(
             return { error: "Session not found" };
           }
 
-          const output = await provider.capture(params.id);
-          return { output };
+          const { output, scrollback } = await captureSessionOutput(
+            provider,
+            params.id,
+            linesParse.lines,
+          );
+          return linesParse.lines === undefined
+            ? { output }
+            : { output, lines: linesParse.lines, scrollback };
         } catch (err) {
           set.status = 500;
           return { error: "Failed to capture output", details: String(err) };
