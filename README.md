@@ -45,6 +45,29 @@ A named provider is never swapped for another one silently:
 
 `GET /sessions/manager/providers` lists the providers registered on the agent.
 
+### Reading output and scrollback
+
+`GET /sessions/:id/capture` answers `{ output }` with the visible screen.
+Add `?lines=N` (1 to 10000) to get the last `N` lines including the
+scrollback above the screen: the answer is `{ output, lines, scrollback }`,
+where `scrollback` is `true` when the provider read its scrollback buffer
+(tmux, WezTerm, Zellij) and `false` when it could only return the screen.
+Empty rows below the cursor are not counted. The VibeControls service and the
+MCP `sessions_output` tool use this, so output longer than one screen arrives
+complete.
+
+### Environment variables
+
+`POST /sessions/create` takes an `environment` map (the vibe's variables).
+When variables were sent, the answer carries `environmentApplied`: `true`
+when the provider put them into the session's shell, `false` when it could
+not, with a short `environmentWarning` that names what to change. When the
+provider gives one, the answer also carries a stable `environmentWarningCode`
+(for example `UNSUPPORTED_SHELL`, `UNSUPPORTED_VALUES` or `ATTACHED_SESSION`),
+`environmentWarningShell` and `environmentWarningVariables` (names only), so
+the app can show the message in the user's language. Values are never echoed
+in an answer or a log.
+
 ### Session recording
 
 A person starts a recording of a running session in the VibeControls app; the
