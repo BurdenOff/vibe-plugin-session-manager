@@ -237,3 +237,145 @@ describe("BOFF-25788: session-manager environment forwarding and validation", ()
     expect(receivedConfigs).toHaveLength(0);
   });
 });
+
+describe("BOFF-25788: environmentApplied follows the provider", () => {
+  it("reports applied unless the provider says otherwise", async () => {
+    const { environmentReport } = await import("../routes.js");
+    expect(environmentReport(null)).toEqual({ environmentApplied: true });
+    expect(environmentReport({ metadata: { shell: "bash" } })).toEqual({
+      environmentApplied: true,
+    });
+    expect(
+      environmentReport({ metadata: { environmentApplied: true } }),
+    ).toEqual({ environmentApplied: true });
+    expect(
+      environmentReport({ metadata: { environmentApplied: false } }),
+    ).toEqual({ environmentApplied: false });
+    expect(
+      environmentReport({
+        metadata: {
+          environmentApplied: false,
+          environmentNotAppliedReason: `  ${"x".repeat(400)}  `,
+        },
+      }).environmentWarning,
+    ).toHaveLength(300);
+  });
+
+  it("passes a stable code, shell name and variable names, and drops anything else", async () => {
+    const { environmentReport } = await import("../routes.js");
+    expect(
+      environmentReport({
+        metadata: {
+          environmentApplied: false,
+          environmentNotAppliedReason: "Use cmd.exe or PowerShell.",
+          environmentNotAppliedCode: "UNSUPPORTED_SHELL",
+          environmentNotAppliedShell: "nu",
+          environmentNotAppliedVariables: ["VC_IO_VPLAIN", "API_TOKEN"],
+        },
+      }),
+    ).toEqual({
+      environmentApplied: false,
+      environmentWarning: "Use cmd.exe or PowerShell.",
+      environmentWarningCode: "UNSUPPORTED_SHELL",
+      environmentWarningShell: "nu",
+      environmentWarningVariables: ["VC_IO_VPLAIN", "API_TOKEN"],
+    });
+    const bad = environmentReport({
+      metadata: {
+        environmentApplied: false,
+        environmentNotAppliedCode: "not a code; rm -rf",
+        environmentNotAppliedShell: "nu <script>",
+        environmentNotAppliedVariables: [
+          "OK_NAME",
+          "BAD=value",
+          "has space",
+          42,
+          ...Array.from({ length: 60 }, (_, i) => `V_${i}`),
+        ],
+      },
+    });
+    expect(bad.environmentWarningCode).toBeUndefined();
+    expect(bad.environmentWarningShell).toBeUndefined();
+    expect(bad.environmentWarningVariables?.[0]).toBe("OK_NAME");
+    expect(bad.environmentWarningVariables).toHaveLength(50);
+    expect(bad.environmentWarningVariables).not.toContain("BAD=value");
+    expect(
+      environmentReport({
+        metadata: {
+          environmentApplied: false,
+          environmentNotAppliedVariables: "A,B",
+        },
+      }),
+    ).toEqual({ environmentApplied: false });
+  });
+
+  it("answers environmentApplied false with the provider's reason on create", async () => {
+    const sessions = new Map<string, SessionInfo>();
+    const provider = {
+      name: "session-mock",
+      async create(config: SessionConfig): Promise<SessionInfo> {
+        const info: SessionInfo = {
+          id: config.id ?? "sess-na",
+          name: config.name,
+          status: "active",
+          provider: "session-mock",
+          createdAt: new Date().toISOString(),
+          metadata: {
+            environmentApplied: false,
+            environmentNotAppliedReason:
+              "The shell nu.exe cannot receive variables; use cmd.exe or PowerShell.",
+            environmentNotAppliedCode: "UNSUPPORTED_SHELL",
+            environmentNotAppliedShell: "nu",
+            environmentNotAppliedVariables: ["VC_IO_VPLAIN"],
+          },
+        };
+        sessions.set(info.id, info);
+        return info;
+      },
+      async get(id: string) {
+        return sessions.get(id) ?? null;
+      },
+      async list() {
+        return [...sessions.values()];
+      },
+    } as unknown as SessionProvider;
+    const registry: SessionServiceRegistry = {
+      getProvider<T>() {
+        return provider as unknown as T;
+      },
+      getProviderByName<T>() {
+        return provider as unknown as T;
+      },
+      listProvidersForType() {
+        return [{ pluginName: "session-mock", isDefault: true }];
+      },
+    };
+    const app = createSessionRoutes(registry);
+    const res = await app.handle(
+      new Request("http://localhost/create", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          sessionId: "sess-na",
+          name: "na",
+          environment: { VC_IO_VPLAIN: "plain-value" },
+        }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain("plain-value");
+    const body = JSON.parse(text) as {
+      environmentApplied: boolean;
+      environmentWarning?: string;
+      environmentWarningCode?: string;
+      environmentWarningShell?: string;
+      environmentWarningVariables?: string[];
+    };
+    expect(body.environmentApplied).toBe(false);
+    expect(body.environmentWarning).toContain("cmd.exe or PowerShell");
+    expect(body.environmentWarningCode).toBe("UNSUPPORTED_SHELL");
+    expect(body.environmentWarningShell).toBe("nu");
+    expect(body.environmentWarningVariables).toEqual(["VC_IO_VPLAIN"]);
+  });
+});
