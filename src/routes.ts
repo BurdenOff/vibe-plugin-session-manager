@@ -252,17 +252,28 @@ function sanitizeSessionForResponse<T>(session: T): T {
 }
 
 const MAX_ENV_WARNING_LENGTH = 300;
+const ENV_WARNING_CODE = /^[A-Z][A-Z0-9_]{0,39}$/;
+const ENV_WARNING_SHELL = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
+const ENV_VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+const MAX_ENV_WARNING_VARIABLES = 50;
 
 /**
  * Report whether the provider applied a session's environment variables.
  * Providers set `metadata.environmentApplied = false` (with an optional,
  * value-free `environmentNotAppliedReason`) when the shell could not get
  * them; anything else counts as applied, which is what providers did before
- * this field existed.
+ * (BOFF-25788). Providers may add a stable `environmentNotAppliedCode`, the
+ * shell's name (`environmentNotAppliedShell`) and the variable names
+ * (`environmentNotAppliedVariables`) so the app can translate the message;
+ * each is checked against a strict pattern and dropped when it does not fit,
+ * so nothing but names and codes can pass through.
  */
 export function environmentReport(session: unknown): {
   environmentApplied: boolean;
   environmentWarning?: string;
+  environmentWarningCode?: string;
+  environmentWarningShell?: string;
+  environmentWarningVariables?: string[];
 } {
   const metadata =
     session && typeof session === "object"
@@ -276,13 +287,30 @@ export function environmentReport(session: unknown): {
   ) {
     return { environmentApplied: true };
   }
-  const reason = (metadata as Record<string, unknown>)
-    .environmentNotAppliedReason;
+  const meta = metadata as Record<string, unknown>;
+  const reason = meta.environmentNotAppliedReason;
+  const code = meta.environmentNotAppliedCode;
+  const shell = meta.environmentNotAppliedShell;
+  const variables = Array.isArray(meta.environmentNotAppliedVariables)
+    ? meta.environmentNotAppliedVariables
+        .filter(
+          (name): name is string =>
+            typeof name === "string" && ENV_VAR_NAME.test(name),
+        )
+        .slice(0, MAX_ENV_WARNING_VARIABLES)
+    : [];
   return {
     environmentApplied: false,
     ...(typeof reason === "string" && reason.trim()
       ? { environmentWarning: reason.trim().slice(0, MAX_ENV_WARNING_LENGTH) }
       : {}),
+    ...(typeof code === "string" && ENV_WARNING_CODE.test(code)
+      ? { environmentWarningCode: code }
+      : {}),
+    ...(typeof shell === "string" && ENV_WARNING_SHELL.test(shell)
+      ? { environmentWarningShell: shell }
+      : {}),
+    ...(variables.length > 0 ? { environmentWarningVariables: variables } : {}),
   };
 }
 

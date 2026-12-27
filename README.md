@@ -61,8 +61,12 @@ complete.
 `POST /sessions/create` takes an `environment` map (the vibe's variables).
 When variables were sent, the answer carries `environmentApplied`: `true`
 when the provider put them into the session's shell, `false` when it could
-not, with a short `environmentWarning` that names what to change. Values are
-never echoed in an answer or a log.
+not, with a short `environmentWarning` that names what to change. When the
+provider gives one, the answer also carries a stable `environmentWarningCode`
+(for example `UNSUPPORTED_SHELL`, `UNSUPPORTED_VALUES` or `ATTACHED_SESSION`),
+`environmentWarningShell` and `environmentWarningVariables` (names only), so
+the app can show the message in the user's language. Values are never echoed
+in an answer or a log.
 
 ### Session recording
 

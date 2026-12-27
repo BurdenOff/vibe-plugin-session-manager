@@ -261,6 +261,54 @@ describe("BOFF-25788: environmentApplied follows the provider", () => {
     ).toHaveLength(300);
   });
 
+  it("passes a stable code, shell name and variable names, and drops anything else", async () => {
+    const { environmentReport } = await import("../routes.js");
+    expect(
+      environmentReport({
+        metadata: {
+          environmentApplied: false,
+          environmentNotAppliedReason: "Use cmd.exe or PowerShell.",
+          environmentNotAppliedCode: "UNSUPPORTED_SHELL",
+          environmentNotAppliedShell: "nu",
+          environmentNotAppliedVariables: ["VC_IO_VPLAIN", "API_TOKEN"],
+        },
+      }),
+    ).toEqual({
+      environmentApplied: false,
+      environmentWarning: "Use cmd.exe or PowerShell.",
+      environmentWarningCode: "UNSUPPORTED_SHELL",
+      environmentWarningShell: "nu",
+      environmentWarningVariables: ["VC_IO_VPLAIN", "API_TOKEN"],
+    });
+    const bad = environmentReport({
+      metadata: {
+        environmentApplied: false,
+        environmentNotAppliedCode: "not a code; rm -rf",
+        environmentNotAppliedShell: "nu <script>",
+        environmentNotAppliedVariables: [
+          "OK_NAME",
+          "BAD=value",
+          "has space",
+          42,
+          ...Array.from({ length: 60 }, (_, i) => `V_${i}`),
+        ],
+      },
+    });
+    expect(bad.environmentWarningCode).toBeUndefined();
+    expect(bad.environmentWarningShell).toBeUndefined();
+    expect(bad.environmentWarningVariables?.[0]).toBe("OK_NAME");
+    expect(bad.environmentWarningVariables).toHaveLength(50);
+    expect(bad.environmentWarningVariables).not.toContain("BAD=value");
+    expect(
+      environmentReport({
+        metadata: {
+          environmentApplied: false,
+          environmentNotAppliedVariables: "A,B",
+        },
+      }),
+    ).toEqual({ environmentApplied: false });
+  });
+
   it("answers environmentApplied false with the provider's reason on create", async () => {
     const sessions = new Map<string, SessionInfo>();
     const provider = {
@@ -276,6 +324,9 @@ describe("BOFF-25788: environmentApplied follows the provider", () => {
             environmentApplied: false,
             environmentNotAppliedReason:
               "The shell nu.exe cannot receive variables; use cmd.exe or PowerShell.",
+            environmentNotAppliedCode: "UNSUPPORTED_SHELL",
+            environmentNotAppliedShell: "nu",
+            environmentNotAppliedVariables: ["VC_IO_VPLAIN"],
           },
         };
         sessions.set(info.id, info);
@@ -317,8 +368,14 @@ describe("BOFF-25788: environmentApplied follows the provider", () => {
     const body = JSON.parse(text) as {
       environmentApplied: boolean;
       environmentWarning?: string;
+      environmentWarningCode?: string;
+      environmentWarningShell?: string;
+      environmentWarningVariables?: string[];
     };
     expect(body.environmentApplied).toBe(false);
     expect(body.environmentWarning).toContain("cmd.exe or PowerShell");
+    expect(body.environmentWarningCode).toBe("UNSUPPORTED_SHELL");
+    expect(body.environmentWarningShell).toBe("nu");
+    expect(body.environmentWarningVariables).toEqual(["VC_IO_VPLAIN"]);
   });
 });
