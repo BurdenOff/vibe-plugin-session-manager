@@ -51,6 +51,17 @@ const PROVIDER_LABEL: Readonly<Record<string, string>> = {
 
 const PROVIDER_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
+/**
+ * Session providers published by VibeControls as
+ * `@vibecontrols/vibe-plugin-<name>`. Only these get an install command in
+ * the error: for any other name (a typo such as "tmx", or a third-party
+ * provider that is not loaded) a guessed package name would point at a
+ * package that does not exist.
+ */
+const FIRST_PARTY_PROVIDERS: ReadonlySet<string> = new Set(
+  Object.keys(PROVIDER_LABEL),
+);
+
 export class SessionProviderUnavailableError extends Error {
   readonly code = "SESSION_PROVIDER_UNAVAILABLE";
   constructor(
@@ -181,6 +192,18 @@ export function providerUnavailableError(
       available,
       null,
       true,
+    );
+  }
+  if (!FIRST_PARTY_PROVIDERS.has(requested)) {
+    const known = [...FIRST_PARTY_PROVIDERS]
+      .map((p) => p.replace(/^session-/, ""))
+      .join(", ");
+    return new SessionProviderUnavailableError(
+      `"${requested.replace(/^session-/, "")}" is not a known session provider and no plugin of that name is loaded on this agent. Check the spelling: the VibeControls providers are ${known}.${choices} "vibe session providers" lists what this agent can use.`,
+      requested,
+      available,
+      null,
+      false,
     );
   }
   const packageName = `@vibecontrols/vibe-plugin-${requested}`;

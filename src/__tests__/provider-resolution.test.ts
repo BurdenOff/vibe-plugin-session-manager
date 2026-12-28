@@ -231,6 +231,38 @@ describe("resolveCreateProvider", () => {
     );
   });
 
+  it("does not invent an install command for an unknown provider name", () => {
+    const registry = registryWith(
+      ["session-tmux", "session-zellij"],
+      "session-tmux",
+    );
+    let caught: unknown;
+    try {
+      resolveCreateProvider(registry, "tmx", "linux");
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(SessionProviderUnavailableError);
+    const err = caught as SessionProviderUnavailableError;
+    expect(err.requested).toBe("session-tmx");
+    expect(err.installHint).toBeNull();
+    expect(err.unsupportedPlatform).toBe(false);
+    expect(err.message).toBe(
+      '"tmx" is not a known session provider and no plugin of that name is loaded on this agent. Check the spelling: the VibeControls providers are tmux, zellij, wezterm, terminal. Providers on this agent: tmux, Zellij. "vibe session providers" lists what this agent can use.',
+    );
+    expect(err.message).not.toContain("vibe plugin install");
+  });
+
+  it("still uses a registered third-party provider by its exact name", () => {
+    const registry = registryWith(
+      ["session-tmux", "session-screen"],
+      "session-tmux",
+    );
+    const r = resolveCreateProvider(registry, "screen", "linux");
+    expect(r.pluginName).toBe("session-screen");
+    expect(r.fallbackFrom).toBeNull();
+  });
+
   it("rejects a hint that is not a provider name", () => {
     const registry = registryWith(["session-tmux"], "session-tmux");
     expect(() => resolveCreateProvider(registry, "../x", "linux")).toThrow(
