@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   realpath,
@@ -13,6 +14,8 @@ import path from "node:path";
 import { createSessionRoutes } from "../routes.js";
 import type { SessionProvider } from "../provider.js";
 import {
+  NOT_A_DIRECTORY_MESSAGE,
+  NOT_ENTERABLE_MESSAGE,
   START_DIRECTORY_REFUSED,
   StartDirectoryError,
   resolveStartDirectory,
@@ -43,7 +46,6 @@ beforeAll(async () => {
   link = path.join(base, "link");
   await mkdir(folder);
   await writeFile(file, "x");
-  await symlink(folder, link);
   process.env.VIBECONTROLS_ALLOWED_ROOTS = base;
 });
 
@@ -197,12 +199,39 @@ describe("POST /create start folder (BOFF-37074)", () => {
     expect(received).toHaveLength(0);
   });
 
-  it("refuses a symbolic link as the start folder with access_denied", async () => {
-    const { app } = harness();
-    const res = await create(app, { startDirectory: link });
-    expect(res.status).toBe(400);
-    expect(res.body.reason).toBe("access_denied");
-  });
+  // Creating a symbolic link needs extra rights on Windows.
+  it.skipIf(process.platform === "win32")(
+    "refuses a symbolic link as the start folder with access_denied",
+    async () => {
+      await symlink(folder, link);
+      const { app } = harness();
+      const res = await create(app, { startDirectory: link });
+      expect(res.status).toBe(400);
+      expect(res.body.reason).toBe("access_denied");
+    },
+  );
+
+  // Windows has no POSIX search bit, and root may enter any folder.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "refuses a folder the agent may not enter with access_denied",
+    async () => {
+      const locked = path.join(base, "locked");
+      await mkdir(locked);
+      await chmod(locked, 0o000);
+      try {
+        const { app, received } = harness();
+        const res = await create(app, { startDirectory: locked });
+        expect(res.status).toBe(400);
+        expect(res.body).toMatchObject({
+          code: START_DIRECTORY_REFUSED,
+          reason: "access_denied",
+        });
+        expect(received).toHaveLength(0);
+      } finally {
+        await chmod(locked, 0o700);
+      }
+    },
+  );
 
   it("refuses a file as the start folder with not_a_directory", async () => {
     const { app, received } = harness();
@@ -235,6 +264,15 @@ describe("POST /create start folder (BOFF-37074)", () => {
       expect(res.status).toBe(400);
       expect(res.body.code).toBe(START_DIRECTORY_REFUSED);
       expect(res.body.details).toBe(message);
+    }
+  });
+
+  it("keeps 500 for a provider's file-safety message when no folder was asked for", async () => {
+    for (const message of ["Access denied", "Invalid path: /run/x.sock"]) {
+      const { app } = harness(new Error(message));
+      const res = await create(app, {});
+      expect(res.status).toBe(500);
+      expect(res.body.code).toBeUndefined();
     }
   });
 
@@ -278,6 +316,7 @@ describe("start-directory helpers (BOFF-37074)", () => {
     expect(
       startDirectoryRefusal(
         new StartDirectoryError("Path not found", "not_found"),
+        false,
       ),
     ).toEqual({
       error: "Failed to create session",
@@ -285,8 +324,9 @@ describe("start-directory helpers (BOFF-37074)", () => {
       code: START_DIRECTORY_REFUSED,
       reason: "not_found",
     });
-    expect(startDirectoryRefusal("invalid path")?.reason).toBe("invalid");
-    expect(startDirectoryRefusal(new Error("boom"))).toBeNull();
+    expect(startDirectoryRefusal("invalid path", true)?.reason).toBe("invalid");
+    expect(startDirectoryRefusal("invalid path", false)).toBeNull();
+    expect(startDirectoryRefusal(new Error("boom"), true)).toBeNull();
   });
 
   it("resolves an existing folder to its real path", async () => {
@@ -301,5 +341,24 @@ describe("start-directory helpers (BOFF-37074)", () => {
     expect(err instanceof StartDirectoryError ? err.reason : null).toBe(
       "not_found",
     );
+  });
+
+  // wspace-vibecontrols-svc falls back to the agent's default folder only for
+  // a 400 whose details match this pattern (isStartDirectoryRefusal); every
+  // refusal message must keep matching it.
+  it("keeps every refusal message readable for the service's fallback", () => {
+    const serviceFallbackPattern = /\bpath\b|access denied/i;
+    for (const details of [
+      "Path not found",
+      "Path parent does not exist",
+      "Invalid path",
+      "Access denied: path is outside allowed directories",
+      "Access denied: symbolic links are not allowed",
+      NOT_A_DIRECTORY_MESSAGE,
+      NOT_ENTERABLE_MESSAGE,
+    ]) {
+      expect(startDirectoryRefusalReason(details)).not.toBeNull();
+      expect(serviceFallbackPattern.test(details)).toBe(true);
+    }
   });
 });

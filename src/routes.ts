@@ -808,7 +808,10 @@ export function createSessionRoutes(
             // Every start-folder problem is a 400 with a stable code, whatever
             // the letter case of its message; any other failure is a 500
             // (BOFF-37074).
-            const refusal = startDirectoryRefusal(err);
+            const refusal = startDirectoryRefusal(
+              err,
+              Boolean(body.startDirectory ?? body.cwd),
+            );
             if (refusal) {
               set.status = 400;
               return refusal;
