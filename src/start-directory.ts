@@ -121,9 +121,10 @@ function refusalBody(
 
 /**
  * Resolves a requested start folder to its real path, or throws a
- * {@link StartDirectoryError} when it cannot be used. Errors that are not
- * about the folder (an unexpected file-system failure) are passed on
- * unchanged, so they keep their HTTP 500.
+ * {@link StartDirectoryError} when it cannot be used. An unexpected failure
+ * of the safety check is passed on unchanged; an unexpected file-system
+ * failure on the resolved folder becomes a plain error without the path (see
+ * {@link fileSystemRefusal}). Both keep their HTTP 500.
  */
 export async function resolveStartDirectory(input: string): Promise<string> {
   let realPath: string;
@@ -156,7 +157,7 @@ export async function resolveStartDirectory(input: string): Promise<string> {
  * not enter is "access denied"; any other failure becomes a plain error
  * (HTTP 500) whose message does not repeat the path.
  */
-function fileSystemRefusal(err: unknown): Error {
+export function fileSystemRefusal(err: unknown): Error {
   const code = err instanceof Error && "code" in err ? err.code : undefined;
   if (code === "ENOENT" || code === "ENOTDIR") {
     return new StartDirectoryError("Path not found", "not_found");

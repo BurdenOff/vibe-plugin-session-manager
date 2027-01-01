@@ -18,6 +18,7 @@ import {
   NOT_ENTERABLE_MESSAGE,
   START_DIRECTORY_REFUSED,
   StartDirectoryError,
+  fileSystemRefusal,
   resolveStartDirectory,
   startDirectoryRefusal,
   startDirectoryRefusalReason,
@@ -359,6 +360,24 @@ describe("start-directory helpers (BOFF-37074)", () => {
     ]) {
       expect(startDirectoryRefusalReason(details)).not.toBeNull();
       expect(serviceFallbackPattern.test(details)).toBe(true);
+    }
+  });
+
+  it("maps file-system errors on the resolved folder without leaking the path", () => {
+    const withCode = (code: string) =>
+      Object.assign(new Error(`${code}: failure at ${folder}`), { code });
+    const gone = fileSystemRefusal(withCode("ENOENT"));
+    expect(gone).toBeInstanceOf(StartDirectoryError);
+    expect(gone.message).toBe("Path not found");
+    const denied = fileSystemRefusal(withCode("EACCES"));
+    expect(denied instanceof StartDirectoryError ? denied.reason : null).toBe(
+      "access_denied",
+    );
+    for (const code of ["EIO", "ELOOP"]) {
+      const other = fileSystemRefusal(withCode(code));
+      expect(other).not.toBeInstanceOf(StartDirectoryError);
+      expect(other.message).not.toContain(folder);
+      expect(startDirectoryRefusal(other, true)).toBeNull();
     }
   });
 });
