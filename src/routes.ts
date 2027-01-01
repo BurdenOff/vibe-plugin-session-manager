@@ -31,13 +31,16 @@
 
 import { Elysia, t } from "elysia";
 
-import { resolveSafePath } from "@vibecontrols/plugin-sdk/host/fs-safety";
 import { denyNonLocalMutation } from "@vibecontrols/plugin-sdk/host/request-security";
 
 import { captureSessionOutput, parseCaptureLines } from "./capture.js";
 import type { SessionProvider } from "./provider.js";
 import { toggleMouseResponse } from "./mouse.js";
 import { RecorderRegistry, createRecordingRoutes } from "./recording-routes.js";
+import {
+  resolveStartDirectory,
+  startDirectoryRefusal,
+} from "./start-directory.js";
 import type { SessionServiceRegistry, TunnelProvider } from "./types.js";
 import {
   SessionProviderUnavailableError,
@@ -733,9 +736,10 @@ export function createSessionRoutes(
             }
 
             const startDirectory = body.startDirectory ?? body.cwd;
+            // A start folder that cannot be used is refused with HTTP 400
+            // and code START_DIRECTORY_REFUSED (BOFF-37074).
             const safeStartDirectory = startDirectory
-              ? (await resolveSafePath(startDirectory, { mustExist: true }))
-                  .realPath
+              ? await resolveStartDirectory(startDirectory)
               : undefined;
 
             // Check if session already exists (idempotent)
@@ -801,11 +805,16 @@ export function createSessionRoutes(
                 ...(err.installHint ? { installHint: err.installHint } : {}),
               };
             }
+            // Every start-folder problem is a 400 with a stable code, whatever
+            // the letter case of its message; any other failure is a 500
+            // (BOFF-37074).
+            const refusal = startDirectoryRefusal(err);
+            if (refusal) {
+              set.status = 400;
+              return refusal;
+            }
             const message = err instanceof Error ? err.message : String(err);
-            set.status =
-              message.includes("path") || message.includes("Access denied")
-                ? 400
-                : 500;
+            set.status = 500;
             return { error: "Failed to create session", details: message };
           }
         },
